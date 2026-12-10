@@ -1,4 +1,4 @@
-namename: Build Nothing Preset Manager APK & ZIP
+name: Build Nothing Preset Manager APK & ZIP
 
 on:
   workflow_dispatch:
@@ -135,5 +135,3 @@ jobs:
           name: nothing-preset-manager-build
           path: nothing-preset-manager-build.zip
           retention-days: 30
-
-
