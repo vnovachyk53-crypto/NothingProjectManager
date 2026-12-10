@@ -15,6 +15,17 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - name: Locate Gradle project directory
+        run: |
+          SETTINGS_PATH=$(find . -maxdepth 3 -name "settings.gradle.kts" | head -n 1)
+          if [ -z "$SETTINGS_PATH" ]; then
+            echo "ERROR: Файл settings.gradle.kts не знайдено у репозиторії!"
+            exit 1
+          fi
+          PROJECT_DIR=$(dirname "$SETTINGS_PATH")
+          echo "Detected Gradle project in: $PROJECT_DIR"
+          echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
+
       - name: Set up JDK 17 (Temurin)
         uses: actions/setup-java@v4
         with:
@@ -27,6 +38,7 @@ jobs:
           gradle-version: '8.11.1'
 
       - name: Ensure Gradle Wrapper
+        working-directory: ${{ env.PROJECT_DIR }}
         run: |
           if [ ! -f gradle/wrapper/gradle-wrapper.jar ]; then
             gradle wrapper --gradle-version 8.11.1
@@ -34,10 +46,12 @@ jobs:
           chmod +x gradlew
 
       - name: Build Debug APK
+        working-directory: ${{ env.PROJECT_DIR }}
         run: ./gradlew assembleDebug --no-daemon --stacktrace
 
       - name: Check Release Signing Secrets
         id: signing
+        working-directory: ${{ env.PROJECT_DIR }}
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
@@ -53,6 +67,7 @@ jobs:
 
       - name: Build Release APK (if signing secrets configured)
         if: steps.signing.outputs.has_signing == 'true'
+        working-directory: ${{ env.PROJECT_DIR }}
         env:
           KEYSTORE_FILE: release.keystore
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
@@ -63,7 +78,7 @@ jobs:
       - name: Package APK(s) and README.txt into ZIP
         run: |
           mkdir -p dist
-          find app/build/outputs/apk -type f -name "*.apk" -exec cp {} dist/ \;
+          find "$PROJECT_DIR/app/build/outputs/apk" -type f -name "*.apk" -exec cp {} dist/ \;
 
           cat << EOF > dist/README.txt
           ========================================================
@@ -86,7 +101,7 @@ jobs:
           EOF
 
           cd dist && zip -r ../nothing-preset-manager-build.zip . && cd ..
-          rm -f app/release.keystore
+          rm -f "$PROJECT_DIR/app/release.keystore"
 
       - name: Upload Build ZIP Artifact
         uses: actions/upload-artifact@v4
