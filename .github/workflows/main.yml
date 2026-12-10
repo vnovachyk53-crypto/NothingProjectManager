@@ -15,13 +15,26 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Locate Gradle project directory
+      - name: Locate or unpack Gradle project
         run: |
-          SETTINGS_PATH=$(find . -maxdepth 3 -name "settings.gradle.kts" | head -n 1)
+          SETTINGS_PATH=$(find . -not -path '*/.*' -name "settings.gradle.kts" | head -n 1)
+
           if [ -z "$SETTINGS_PATH" ]; then
-            echo "ERROR: Файл settings.gradle.kts не знайдено у репозиторії!"
+            ZIP_FILE=$(find . -maxdepth 3 -name "*.zip" | head -n 1)
+            if [ -n "$ZIP_FILE" ]; then
+              echo "Знайдено архів $ZIP_FILE — розпаковую..."
+              mkdir -p _unpacked_project
+              unzip -q "$ZIP_FILE" -d _unpacked_project
+              SETTINGS_PATH=$(find _unpacked_project -name "settings.gradle.kts" | head -n 1)
+            fi
+          fi
+
+          if [ -z "$SETTINGS_PATH" ]; then
+            echo "ERROR: settings.gradle.kts не знайдено! Поточний вміст кореня репозиторію:"
+            ls -la
             exit 1
           fi
+
           PROJECT_DIR=$(dirname "$SETTINGS_PATH")
           echo "Detected Gradle project in: $PROJECT_DIR"
           echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
