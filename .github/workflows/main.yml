@@ -1,0 +1,96 @@
+name: Build Nothing Preset Manager APK & ZIP
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+
+jobs:
+  build:
+    name: Build APK and Package Archive
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17 (Temurin)
+        uses: actions/setup-java@v4
+        with:
+          java-version: '17'
+          distribution: 'temurin'
+
+      - name: Setup Gradle & Cache
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+
+      - name: Ensure Gradle Wrapper
+        run: |
+          if [ ! -f gradle/wrapper/gradle-wrapper.jar ]; then
+            gradle wrapper --gradle-version 8.11.1
+          fi
+          chmod +x gradlew
+
+      - name: Build Debug APK
+        run: ./gradlew assembleDebug --no-daemon --stacktrace
+
+      - name: Check Release Signing Secrets
+        id: signing
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ] && [ -n "$KEYSTORE_PASSWORD" ] && [ -n "$KEY_ALIAS" ] && [ -n "$KEY_PASSWORD" ]; then
+            echo "has_signing=true" >> "$GITHUB_OUTPUT"
+            echo "$KEYSTORE_BASE64" | base64 --decode > app/release.keystore
+          else
+            echo "has_signing=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Build Release APK (if signing secrets configured)
+        if: steps.signing.outputs.has_signing == 'true'
+        env:
+          KEYSTORE_FILE: release.keystore
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: ./gradlew assembleRelease --no-daemon --stacktrace
+
+      - name: Package APK(s) and README.txt into ZIP
+        run: |
+          mkdir -p dist
+          find app/build/outputs/apk -type f -name "*.apk" -exec cp {} dist/ \;
+
+          cat << EOF > dist/README.txt
+          ========================================================
+           NOTHING PRESET MANAGER // OFFLINE CUSTOMIZATION VAULT
+          ========================================================
+
+          Версія збірки: 1.0.0
+          Commit SHA: ${{ github.sha }}
+          Дата збірки: $(date -u +"%Y-%m-%d %H:%M:%S UTC")
+
+          ВМІСТ АРХІВУ:
+          - app-debug.apk (та/або app-release.apk за наявності ключів підпису)
+          - README.txt
+
+          ВСТАНОВЛЕННЯ НА NOTHING OS (БЕЗ ROOT):
+          1. Скопіюйте .apk файл на смартфон Nothing Phone.
+          2. Відкрийте файл у стандартному файловому менеджері.
+          3. Дозвольте встановлення з невідомих джерел, якщо система запитає.
+          4. Запустіть Nothing Preset Manager.
+          EOF
+
+          cd dist && zip -r ../nothing-preset-manager-build.zip . && cd ..
+          rm -f app/release.keystore
+
+      - name: Upload Build ZIP Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: nothing-preset-manager-build
+          path: nothing-preset-manager-build.zip
+          retention-days: 30
